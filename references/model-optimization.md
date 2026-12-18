@@ -30,6 +30,11 @@ generation. Work this layer first when the user is open to it.
   artifacts; there is no universal answer — benchmark tg at target depth and
   eyeball agent output quality.
 - ROCmFPX toolboxes add FP3–FP8/I4 weight formats (experimental; measure).
+- **Read the tensor types, not the label.** Mixed-precision files are common
+  for MoE models: experts at 4 bits, dense layers and output head left at 16.
+  The experts set the file size; the always-on tensors set the decode speed.
+  Run `scripts/gguf-bytes-per-token.py` on every candidate before downloading
+  the rest of it or benchmarking it, and see `performance-accounting.md`.
 
 ## Fit math (do this before every download)
 

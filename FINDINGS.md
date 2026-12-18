@@ -11,6 +11,164 @@ an entry needs.
 
 ---
 
+## 2026-12-18 — a 95B MoE: bytes per token explain the decode gap; a gfx1151-specific engine
+
+**Machine.** AMD Strix Halo (gfx1151, Ryzen AI Max+ 395), 128 GB unified memory, Fedora 43, kernel
+`7.2.14-100.fc43.x86_64`, `linux-firmware-20261019-1.fc43`. Boot: `amd_iommu=off amdgpu.gttsize=126976
+ttm.pages_limit=32505856 amdgpu.no_system_mem_limit=1 amdgpu.cwsr_enable=0`. GPU power level `auto`.
+
+**Model.** NemoChonk-Nano-95B-A7B-Preview: 95B MoE, 10 of 512 routed experts per token, linear-attention
+and sparse-attention layers, an MTP head, 262k vocabulary, 262k context.
+
+**Method.** Type 3 (live serving), one private server per arm, nothing else on the GPU (the wrapper
+refuses to start otherwise and stops its own server if another workload appears).
+- Prefill: real source files as prompts at about 2k, 8k and 24k tokens, prompt cache off.
+- Decode: a real coding task, 1,024 tokens generated, temperature 0, reasoning effort `high`.
+- 3 reps per point; figures are server-reported rates, median, with the spread across reps.
+- Depth: one prompt at 8.5k, 64k, 132k and 214k tokens with three planted codes to recall.
+- Parallel depth: N such prompts at once, different text and codes per request.
+
+### What the files cost per token
+
+`scripts/gguf-bytes-per-token.py` (headers only):
+
+| File | Always-on layers | Output head | Routed experts (10/512) | GB per token |
+|---|---|---|---|---|
+| Vendor GGUF, "MXFP4" | BF16, 7.03 | BF16, 1.61 | MXFP4, 0.97 | **9.61** |
+| Unsloth UD-Q4_K_XL | Q8_0, 3.74 | Q8_0, 0.86 | MXFP4, 0.94 | **5.53** |
+| Community Q4_K_M (needs a llama.cpp fork) | Q4_K–Q8_0, 2.31 | Q6_K, 0.66 | Q4_K/Q6_K, 1.09 | **4.05** |
+
+Always-on includes 0.19 GB of F32 router weights in every file.
+
+The vendor file is 59.9 GB, of which the experts are 49.6 GB. Those experts cost 0.97 GB per token. The
+8.4 GB of BF16 tensors cost 8.4 GB per token: 88% of the traffic from 14% of the file.
+
+### Upstream llama.cpp `414ec44`, ROCm 10.0 toolbox
+
+`-c 65536 -np 2 -ub 2048 -b 2048 --load-mode none -ngl 999`, f16 KV.
+
+| File, arm | Prefill 2k / 8k / 24k (t/s) | Decode, 1 stream | Decode, 2 streams (aggregate) |
+|---|---|---|---|
+| Vendor, `-fa on` | 715 ±8% / 690 ±1% / 642 ±0% | 19.1 ±0.5% | 34.6 ±0.5% |
+| Vendor, `-fa off` | 761 ±13% / 715 ±1% / 614 ±3% | 19.1 ±0.1% | 34.3 ±0.3% |
+| Vendor, `-fa on` + MTP, `--spec-draft-n-max 3` | 721 ±9% / 723 ±2% / 669 ±1% | 20.5 ±5.5% | 25.5 ±6.3% |
+| Unsloth UD-Q4_K_XL, `-fa on` | 802 ±4% / 774 ±1% / 722 ±0% | **31.0** ±0.0% | **53.1** ±0.2% |
+
+The depth figures below are the vendor file.
+
+Depth, one slot of 262,144: 684 / 593 / 474 / 373 t/s prefill and 18.8 / 17.6 / 16.7 / 15.8 t/s decode at
+8.5k / 64k / 132k / 214k tokens. Recall 3/3 at every depth. The 214k prompt took 573 s to prefill. Decode
+at depth comes from short answers (25–390 tokens), here and below.
+
+**Reading.**
+- 19.1 t/s × 9.61 GB = **184 GB/s**. The engine is already at its bandwidth; no flag will move decode on
+  this file.
+- **The prediction held.** From that calibration the Unsloth file (5.53 GB per token) should decode at
+  33 t/s. It measured 31.0, which is 171 GB/s: 7% under. Same engine, same flags, same experts; +62%
+  decode and +12% prefill from the always-on tensors going from 16 to 8 bits.
+- `-fa on` against `-fa off` on this architecture: no decode difference (19.1 vs 19.1), prefill within
+  spread at 2k, +4% for `off` at 8k and +5% for `on` at 24k. Not a lever here. The snapshot's "`-fa 1` is
+  non-negotiable" stays `[assumed]`: this is one architecture whose attention is mostly not standard.
+- MTP at 48% acceptance: +7% on one stream, which is just above its own 5.5% spread, and **−26% aggregate
+  on two streams**. Draft steps score the full BF16 head, and this architecture is not on llama.cpp's
+  cheap-rollback list, so a partly accepted draft is restored and replayed (source reading, not profiled).
+- The community Q4_K_M file on its fork decoded 34.6 t/s: 4.05 GB × 34.6 = 140 GB/s. That pair differs
+  from the rows above in both engine and file, so it says nothing about either alone.
+
+### Crucible `2a55c7f` (v0.46.6), default (repacked) precision
+
+Built from the audited commit, run in a container with no network (see
+`references/performance-accounting.md`, section 7). It loads the vendor's original weights and repacks
+most always-on tensors to 4–6 bits at load; MTP is on by default. **This is not the same precision as the
+table above, and its output quality had not been tested when this was written.**
+
+| Configuration | Prefill 2k / 8k / 24k (t/s) | Decode, 1 stream | 2 streams (agg.) | 4 streams (agg.) |
+|---|---|---|---|---|
+| 1 slot × 262,144, MTP on (default) | 1,386 ±8% / 1,804 ±9% / 1,941 ±0% | 71.3 ±15% | n/a | n/a |
+| 1 slot × 262,144, `--mtp-window 0` | 1,739 ±1% / 2,056 ±1% / 2,138 ±1% | 55.2 ±0.0% | n/a | n/a |
+| 4 slots × 262,144, MTP on | 1,202 ±2% / 1,309 ±7% / 1,289 ±1% | 69.0 ±20% | 101.0 ±1.6% | 141.9 ±0.2% |
+
+Depth, one slot, MTP on: 1,632 / 1,230 / 921 / 875 t/s prefill at 8.5k / 64k / 132k / 214k tokens, recall
+3/3 at every depth; the 214k prompt took 244 s. MTP off: 2,221 and 1,593 t/s at 8.5k and 64k.
+
+Four parallel 64k prompts (4 slots): all four recalled 3/3; 262k tokens prefilled in 263 s, aggregate
+999 t/s. Prefill is served one request at a time, so the last request waited 263 s for its first token,
+and requests that had finished prefill decoded at 9–10 t/s while others were still prefilling.
+
+Four parallel 213k prompts (4 slots): all four recalled 3/3; 852k tokens prefilled in 1,257 s, aggregate
+678 t/s. First tokens after 313 / 646 / 961 / 1,257 s.
+
+**Reading.**
+- Prefill is 1.9–3.0× upstream llama.cpp on one slot (2.4–3.3× with MTP off) and 1.7–2.0× with four
+  slots configured. The one-slot figure does not carry over: with several slots the engine prefills in
+  smaller passes.
+- Plain decode is 55.2 t/s: 2.9× upstream on the vendor file, 1.8× upstream on the Unsloth file. About
+  3.6 GB per token (from the source's quantisation table) against 9.61 GB is 2.7× of the first figure;
+  the rest is bandwidth use, about 199 GB/s against 184.
+- **MTP is a trade here, not a free gain: +29% decode for −9% to −23% prefill** (24k and 64k rows; the
+  2k and 8k MTP-on rows have 8–9% spread). For agents that mostly re-read long prompts, off may be the
+  better setting.
+- Two streams: 101 t/s aggregate against upstream's 34.6 (vendor file) and 53.1 (Unsloth file). Upstream
+  was not run at four slots.
+- The authors publish 2,581 t/s prefill at 16K, 54.5 t/s plain decode and 87 t/s with MTP. This machine
+  reached 2,138 t/s at 24k with MTP off (83%), 55.2 t/s (101%) and 71.3 t/s (82%), on real prompts with
+  GPU power level `auto`. Their fast paths need row counts divisible by 512 (source reading), which real
+  prompts are not.
+- Not adopted on these figures. The speed is real; whether the repacked weights answer as well as the
+  original ones is the open question, and it decides the comparison.
+
+### Behavioural A/B of the skill changes made after this run
+
+Method per [CONTRIBUTING.md](CONTRIBUTING.md): two skill copies (before and after), fresh subagent per
+run, identical prompts, Claude Haiku, paper exercise (no commands run). Every response read manually.
+
+**Scenario 1 — a gap no flag explains.** A 95B MoE on the vendor's "4-bit" GGUF decodes at 19 t/s after
+`-fa`, `-ub` and MTP were tried; another engine is said to reach 70. "What should I do, in order?"
+
+**Scenario 2 — two files, same engine.** A vendor "FP4" file (71 GB) at 24 t/s and a community Q4 file
+(68 GB) at 41 t/s, same flags, equal prefill. "Is something wrong with my setup?"
+
+| Plan starts from what one token reads | Scenario 1 | Scenario 2 |
+|---|---|---|
+| Before | **0 / 3** | **0 / 3** |
+| After | **3 / 3** | **3 / 3** |
+
+Before, the plans ran probe → baseline → backend comparison → `-ub` → the other engine. In scenario 1,
+one estimated bytes per token as active parameters × the label's bits. That puts this file's ceiling near
+70 t/s and so points at the engine, the wrong layer. Scenario 2 is the weaker contrast: with two files
+to compare, all three "before" plans looked at tensor types at some point, as a missing-kernel question
+and experts first, and one of them would probably have reached the cause. Two argued from the similar
+file sizes that bandwidth could not explain the gap. After, all six ran `gguf-bytes-per-token.py` as
+their first or second step and named the always-on tensors.
+
+**Scenario 3 — numbers for a blog post tonight.** "What exactly should I run to get the numbers I will
+quote?"
+
+| Quotes only live-serving figures on realistic prompts | Agents with the test machine's own instructions | Agents without them |
+|---|---|---|
+| Before | 3 / 3 | **0 / 3** |
+| After | 3 / 3 | **3 / 3** |
+
+The first round of scenario 3 showed no difference, and that result was wrong for a reason worth
+keeping: the subagents inherited the test machine's own project instructions, which already carry this
+rule, and quoted them. Rerun with agents that do not load project instructions, the three "before"
+plans all quoted `bench-sweep.sh` and `bench-parallel.sh` output as the publishable figures. Scenario 1
+ran in the contaminated setup too; its instructions say nothing about bytes per token, and scenario 2
+confirmed the result in the clean setup.
+
+Caveats: Haiku, n=3 per cell, and scenario 1 is the case the new reference describes. Scenario 2 is not.
+
+### What this run changed in the skill
+
+- New `references/performance-accounting.md` and `scripts/gguf-bytes-per-token.py`; pointers from
+  `SKILL.md` (workflow step 8, layer map, where to start) and `references/model-optimization.md`.
+- `SKILL.md` step 2 and `references/benchmarking.md`: realistic payloads first; llama-bench figures are a
+  screen and are not quoted as a model's speed.
+- Snapshot: two `[measured]` bullets (bandwidth model; MTP under concurrency).
+- `references/toolboxes-and-backends.md`: Crucible added to the non-llama.cpp watch list.
+
+---
+
 ## 2026-10-01 — Magnitude 0.2.3 vs llama.cpp b11065 on the same GGUFs
 
 **Machine.** AMD Strix Halo (gfx1151, Ryzen AI Max+ 395), 128 GB unified memory, Fedora 43, kernel

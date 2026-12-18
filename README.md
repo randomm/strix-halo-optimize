@@ -76,12 +76,14 @@ references/
 ├── llama-server-tuning.md        # parallel slots, KV cache, batch calibration, MTP speculation
 ├── benchmarking.md               # depth sweeps, parallel sweeps, rules that keep results honest
 ├── model-optimization.md         # quant selection, memory fit, Unsloth-on-AMD ground rules
+├── performance-accounting.md     # bytes per token, prefill efficiency, speculation per round, third-party engines
 └── research-sources.md           # where each kind of fact lives, and how to date-stamp claims
 scripts/
 ├── probe-system.sh               # read-only host/GPU/toolbox snapshot with known-bad-version flags
 ├── bench-sweep.sh                # llama-bench depth-sweep wrapper, files results + provenance
 ├── bench-parallel.sh             # llama-batched-bench wrapper for the concurrency knee
 ├── engine-ab.py                  # engine-neutral live-serving A/B over any OpenAI-compatible API
+├── gguf-bytes-per-token.py       # GGUF headers only: weight bytes one decoded token reads, decode ceiling
 └── lib-provenance.sh             # shared provenance capture, state-diff guard, journal append
 FINDINGS.md                       # dated log of measurements from real machines
 ```
