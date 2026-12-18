@@ -165,20 +165,34 @@ passes so that other slots can decode in between; one slot uses 4,096. Its serve
 2,048 for several slots. A local build with that one constant changed (`std::min(rows,512)` in
 `engine/ffi/nemochonk_backend.h`), four slots, MTP on:
 
-| Requests at once | Prefill 2k / 8k / 24k, 512-token pass | 2,048-token pass | Decode (agg.), 512 | 2,048 |
-|---|---|---|---|---|
-| 1 | 1,202 / 1,309 / 1,289 | 1,768 ±11% / 2,037 ±0% / 1,989 ±1% | 69.0 | 70.2 ±16% |
-| 2 (agg.) | 1,230 / 1,292 / 1,280 | 1,751 / 1,916 / 1,962 | 101.0 | 101.4 |
-| 4 (agg.) | 1,216 / 1,261 / 1,264 | 1,662 / 1,913 / 1,894 | 141.9 | 141.8 |
+| Pass (tokens) | Prefill 2k / 8k / 24k, 1 request | 4 requests (agg.) | 4 × 64k: wall, agg. prefill | Decode while another prefills | Decode, 1 / 4 requests |
+|---|---|---|---|---|---|
+| 512 (stock) | 1,202 / 1,309 / 1,289 | 1,216 / 1,261 / 1,264 | 265 s, 999 t/s | 8.7–10.1 t/s | 69.0 / 141.9 |
+| 1,024 | 1,679 / 1,759 / 1,687 | 1,546 / 1,666 / 1,667 | 220 s, 1,208 t/s | 5.4–5.8 t/s | 70.5 / 142.5 |
+| 2,048 | 1,768 ±11% / 2,037 / 1,989 | 1,662 / 1,913 / 1,894 | 195 s, 1,376 t/s | 3.1–6.2 t/s | 70.2 / 141.8 |
 
 Output check: four prompts of 603 / 1,442 / 6,250 / 18,539 tokens at temperature 0, 500 generated tokens
 each, sent twice to each build. Both builds repeat themselves exactly and the patched build's text is
 byte-identical to the stock build's on all four. The change moves speed only.
 
-Four parallel 64k prompts: 195 s against 265 s (aggregate 1,376 against 999 t/s), recall 3/3 on all
-four, completion lengths identical to the stock build. A request that was generating while another
-prefilled ran at 3.1–6.2 t/s against 8.7–10.1. The first two of the four finished later (147 → 156 s,
-84 → 112 s) and the last two sooner (231 → 195 s, 265 → 194 s).
+Four parallel 64k prompts recalled 3/3 on every build. On the 2,048 build the first two of the four
+finished later than on stock (147 → 156 s, 84 → 112 s) and the last two sooner (231 → 195 s,
+265 → 194 s). Four parallel 213k prompts on the 2,048 build: 1,054 s against 1,257 s (aggregate 813
+against 678 t/s), recall 3/3 on all four; at that depth attention over the context is the cost and the
+pass size matters less (+20%).
+
+**Crucible, eight slots × 262,144 (2,048 build, MTP on).** 42 GiB still available after load, against
+49 GiB with four slots.
+
+| Requests at once | Prefill 8k (agg.) | Decode (agg.) | Decode per request |
+|---|---|---|---|
+| 1 | 2,037 ±1% | 70.2 ±16% | 70.2 |
+| 4 | 1,930 ±1% | 144.8 ±0.2% | 37.7 |
+| 8 | 1,872 ±0% | 212.2 ±0.0% | 27.2 ±3.5% |
+
+The engine turns MTP off by itself at six or more active requests, so the last row is plain decode.
+Eight parallel 64k prompts: 522k tokens in 385 s, recall 3/3 on all eight. Configuring eight slots
+instead of four cost nothing at one or four requests and 7 GiB of memory.
 
 **Reading.** The 35% that four slots cost in single-request prefill was a scheduling choice, not a
 limit of the kernels, and one constant trades it back: about +50% prefill throughput for a slower
