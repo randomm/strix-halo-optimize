@@ -117,6 +117,74 @@ Four parallel 213k prompts (4 slots): all four recalled 3/3; 852k tokens prefill
 - Not adopted on these figures. The speed is real; whether the repacked weights answer as well as the
   original ones is the open question, and it decides the comparison.
 
+### Follow-ups the same evening: draft depth, a leaner file, the multi-slot prefill pass
+
+Same method, same machine state, each row one variable away from the one it is compared with.
+
+**Draft depth (upstream `414ec44`, Unsloth file, `--spec-type draft-mtp`).**
+
+| Arm | Prefill 2k / 8k / 24k (t/s) | Decode, 1 stream | Decode, 2 streams (agg.) | Acceptance |
+|---|---|---|---|---|
+| No speculation | 802 ±4% / 774 ±1% / 722 ±0% | 31.0 ±0.0% | 53.1 ±0.2% | n/a |
+| MTP, `--spec-draft-n-max 1` | 736 ±18% / 752 ±3% / 693 ±0% | 37.8 ±9.0% | 56.7 ±2.0% | 0.72 |
+
+Depth 1 gives +22% on one stream and +7% on two, for 3–4% of prefill at 8k and 24k. Depth 3 on the
+vendor file gave +7% and −26%. Not the same file, so not a clean depth comparison, but the acceptance
+figures (0.72 against 0.48) point at depth: each extra draft position is accepted less often and costs
+a full step. Depths 2 and 3 on this file were queued, not yet run.
+
+**A leaner file made with `llama-quantize --tensor-type` (67 s of CPU).** Experts copied unchanged
+(MXFP4), attention and latent tensors Q6_K, shared and dense FFN Q5_K, head Q6_K, embeddings Q8_0.
+The expert tensors must be named explicitly (`ffn_up_exps=mxfp4`, `ffn_down_exps=mxfp4`), otherwise
+the base type converts them; `--dry-run` shows it.
+
+| File | GB per token | Prefill 2k / 8k / 24k (t/s) | Decode, 1 stream | 2 streams (agg.) | Implied GB/s |
+|---|---|---|---|---|---|
+| Unsloth UD-Q4_K_XL | 5.53 | 802 / 774 / 722 | 31.0 | 53.1 | 171 |
+| Lean Q6/Q5 + MXFP4 | 4.49 | 702 ±6% / 671 ±2% / 637 ±0% | 35.1 ±0.0% | 58.4 ±0.2% | 158 |
+
+19% fewer bytes gave 13% more decode and **12% less prefill**. The bandwidth model predicted 41 t/s
+from the 184 GB/s calibration; it measured 35.1. Usable GB/s fell with every step of compression of the
+always-on tensors on this build: 184 (BF16), 171 (Q8_0), 158 (Q6_K/Q5_K). Not adopted: lower
+precision and slower prefill, for a decode gain that MTP depth 1 beats on the 8-bit file.
+
+**Crucible, MTP on against off with four slots.**
+
+| Requests at once | Prefill 2k / 8k / 24k, MTP off | MTP on | Decode (agg.), MTP off | MTP on |
+|---|---|---|---|---|
+| 1 | 1,341 / 1,351 / 1,307 | 1,202 / 1,309 / 1,289 | 55.3 ±0.2% | 69.0 ±20% |
+| 2 | 1,256 / 1,309 / 1,271 | 1,230 / 1,292 / 1,280 | 86.3 ±0.7% | 101.0 ±1.6% |
+| 4 | 1,206 / 1,276 / 1,272 | 1,216 / 1,261 / 1,264 | 136.3 ±0.4% | 141.9 ±0.2% |
+
+With four slots the prefill cost of MTP mostly disappears (10% at 2k with one request, under 3%
+elsewhere) because the small multi-slot pass is the limit either way. The decode gain shrinks with
+load: +25%, +17%, +4%.
+
+**Crucible, the multi-slot prefill pass.** With more than one slot this engine prefills in 512-token
+passes so that other slots can decode in between; one slot uses 4,096. Its serve layer accepts up to
+2,048 for several slots. A local build with that one constant changed (`std::min(rows,512)` in
+`engine/ffi/nemochonk_backend.h`), four slots, MTP on:
+
+| Requests at once | Prefill 2k / 8k / 24k, 512-token pass | 2,048-token pass | Decode (agg.), 512 | 2,048 |
+|---|---|---|---|---|
+| 1 | 1,202 / 1,309 / 1,289 | 1,768 ±11% / 2,037 ±0% / 1,989 ±1% | 69.0 | 70.2 ±16% |
+| 2 (agg.) | 1,230 / 1,292 / 1,280 | 1,751 / 1,916 / 1,962 | 101.0 | 101.4 |
+| 4 (agg.) | 1,216 / 1,261 / 1,264 | 1,662 / 1,913 / 1,894 | 141.9 | 141.8 |
+
+Output check: four prompts of 603 / 1,442 / 6,250 / 18,539 tokens at temperature 0, 500 generated tokens
+each, sent twice to each build. Both builds repeat themselves exactly and the patched build's text is
+byte-identical to the stock build's on all four. The change moves speed only.
+
+Four parallel 64k prompts: 195 s against 265 s (aggregate 1,376 against 999 t/s), recall 3/3 on all
+four, completion lengths identical to the stock build. A request that was generating while another
+prefilled ran at 3.1–6.2 t/s against 8.7–10.1. The first two of the four finished later (147 → 156 s,
+84 → 112 s) and the last two sooner (231 → 195 s, 265 → 194 s).
+
+**Reading.** The 35% that four slots cost in single-request prefill was a scheduling choice, not a
+limit of the kernels, and one constant trades it back: about +50% prefill throughput for a slower
+trickle to whoever is generating during someone else's prefill. Which side is right depends on whether
+the clients are people watching a stream or agents waiting for a whole answer.
+
 ### Behavioural A/B of the skill changes made after this run
 
 Method per [CONTRIBUTING.md](CONTRIBUTING.md): two skill copies (before and after), fresh subagent per

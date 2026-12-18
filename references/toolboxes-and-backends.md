@@ -145,9 +145,11 @@ then measure on this machine with the procedure above. Facts dated per entry.
     upstream llama.cpp; plain decode 55 t/s against 19 (vendor GGUF) and 31
     (leanest mainline-loadable GGUF). Most of the decode gap is bytes per token
     (`performance-accounting.md`); the prefill gap is kernels. MTP added 29%
-    decode and cost 9–23% prefill. Four slots of 262k each fit in 128 GB, and
-    four parallel 213k-token prompts all passed recall. **Output quality of
-    the repacked weights not yet tested here.**
+    decode and cost 9–23% prefill on one slot. Four slots of 262k each fit in
+    128 GB, and four parallel 213k-token prompts all passed recall. With
+    several slots it prefills in 512-token passes (about 35% slower per
+    request); a local build with a 2,048-token pass got that back. **Output
+    quality of the repacked weights not yet tested here.**
   - **Before running it:** audit the commit and build that commit yourself;
     release binaries and the published image cannot be tied to the source. Do
     not run `install.sh`, `crucible setup` or `crucible update` (boot

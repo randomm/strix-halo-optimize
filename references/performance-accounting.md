@@ -27,10 +27,16 @@ How to use the number:
 - **Calibrate once.** Measured decode × bytes per token on any file gives the
   usable GB/s of that engine on your machine. `[measured]` 140–185 GB/s across
   two llama.cpp builds on a 128 GB gfx1151 box (FINDINGS 2026-12-18).
+- **Usable GB/s depends on the tensor types.** `[measured]` Same build, same
+  model: 184 GB/s with BF16 always-on tensors, 171 with Q8_0, 158 with
+  Q6_K/Q5_K. Calibrate on a file quantised like the one you are predicting, or
+  take 10–15% off when moving to K-quants.
 - **Then predict before you download.** `[measured]` Calibrated on one file
   (19.1 t/s at 9.61 GB per token, 184 GB/s), the model predicted 33 t/s for a
   second file of the same model at 5.53 GB per token; it measured 31.0 on the
-  same build. Expect that kind of accuracy (under 10%), not better.
+  same build. A third file at 4.49 GB per token with K-quant always-on tensors
+  was predicted at 41 t/s and measured 35.1. Expect 10–15% accuracy, and expect
+  the model to overshoot for more compressed types.
 - **A quant label names the largest tensors, not the per-token cost.** In an
   MoE with a low active fraction, experts dominate the file and the always-on
   layers dominate the traffic. `[measured]` One 95B MoE shipped as a "4-bit"
@@ -51,6 +57,11 @@ or below; requantise only those tensors yourself (keep expert tensors
 untouched, and keep the head at 6 bits or above until quality says otherwise);
 an engine that repacks at load. Every one of these changes precision, so the
 before/after needs a quality run at matched settings, not only a speed run.
+
+Check prefill too before adopting a leaner file. `[measured]` Requantising the
+always-on tensors from Q8_0 to Q6_K/Q5_K gave +13% decode and −12% prefill:
+K-quants are slower to unpack in both directions. For a prefill-first workload
+that is a loss.
 
 ## 2. Decode: the part bytes do not explain
 
@@ -83,6 +94,12 @@ Acceptance rate alone says little: `[measured]` 48% acceptance gave +7% with
 one request and −26% with two on one engine, while another engine got +29% on
 the same model (FINDINGS 2026-12-18).
 
+**Sweep draft depth from 1 upward, not from the default.** `[measured]` On the
+same engine and model, depth 1 was accepted 72% of the time and gave +22% with
+one request and +7% with two; depth 3 was accepted 48% of the time and gave
++7% and −26% (different files of the same model, so indicative). Each extra
+draft position is accepted less often and costs a full step.
+
 Checks:
 
 - Does the engine roll back cheaply for this architecture? Models with
@@ -93,8 +110,10 @@ Checks:
 - Measure at the slot count you serve. Speculation that helps one stream can
   lose under concurrency.
 - Measure prefill with speculation on and off as well. `[measured]` The engine
-  that gained 29% decode from MTP paid 9–23% of its prefill for it. For agents
-  that mostly re-read long prompts that can be a net loss.
+  that gained 29% decode from MTP paid 9–23% of its single-slot prefill for
+  it. For agents that mostly re-read long prompts that can be a net loss.
+- The gain shrinks with load. `[measured]` Same engine, four slots: +25% with
+  one request, +17% with two, +4% with four.
 
 ## 5. Comparison rules these mistakes taught
 
@@ -111,7 +130,11 @@ Checks:
   may not match your prompts. Test both.
 - **Slot count changes single-request speed.** Some engines use smaller
   prefill passes once several slots exist. Measure the configuration you will
-  serve, not a single-slot run.
+  serve, not a single-slot run. Then look for the pass size in the source: it
+  is a throughput-against-latency choice. `[measured]` One engine lost 35% of
+  single-request prefill with four slots (512-token passes); a 2,048-token
+  pass (one constant) gave about +50% prefill at every concurrency, while a
+  request generating during someone else's prefill fell from 9–10 to 3–6 t/s.
 - **Reasoning models:** a token cap that cuts answers is a budget artifact, not
   a capability score. Match reasoning effort across models, raise the cap until
   answers finish, and report cut runs.
