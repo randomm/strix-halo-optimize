@@ -144,6 +144,11 @@ Checks:
   token-level probe: greedy continuations of fixed prompts, share of steps
   that diverge, with a second engine at original precision as the scale
   `[measured]`.
+- **Prefix reuse has a memory budget.** Where an engine keeps per-conversation
+  state in a host cache, size it as agents × context × bytes per token and
+  test at the agents' real context length: at a default too small for one
+  100k-token state, 9 of 16 follow-up turns re-read their whole prompt
+  `[measured]`.
 - **Cold prefill is the first turn only.** With prefix reuse, a follow-up turn
   on a 64k conversation started in 0.3 s instead of 59 s `[measured]`. Measure
   turn 2 with the cache on before calling prefill the bottleneck, and keep

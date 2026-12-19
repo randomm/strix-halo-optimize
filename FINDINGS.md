@@ -280,6 +280,36 @@ queueing behind other conversations' first-turn prefill, which the larger pass s
 Measure a follow-up turn before deciding that prefill is the bottleneck, and check that each
 conversation comes back to a slot that still holds its state (slots ≥ agents).
 
+### The candidate under an agent load: cache size and client strictness
+
+Crucible, eight slots of 262k context, 2,048-token prefill pass, MTP on. Eight parallel conversations
+of about 100k tokens, three turns each, prefix reuse on:
+
+| Conversation cache | Follow-up turns that reused their prefix | Wall, 24 turns | Memory available, start → end |
+|---|---|---|---|
+| 2,048 MiB (the engine's default when the cache is on) | 7 of 16 | 1,552 s | 41 → 39 GiB |
+| 24,576 MiB | 16 of 16 | 756 s | 41 → 26 GiB |
+
+A saved state costs about 26.5 KB per token (engine docs), so one 100k-token conversation is 2.8 GB and
+does not fit the default cache at all. A returning turn without its entry is placed on some slot and
+removes the conversation that lived there, which then misses in turn. The earlier four-conversation
+test at 24k tokens fitted the default and showed perfect reuse, which hid this.
+
+Adoption gates on the same configuration: an agent loop over a ten-file repository solved 4 of 4 with no
+stuck or duplicate calls at up to 50k context; single, multi-step, forced and parallel tool calls passed
+with reasoning on and off; six concurrent prompts × three rounds returned their own answers, identical
+to the solo answers.
+
+One client constraint: this engine answers HTTP 400 when an assistant message carries fields it does
+not know, even null ones. The OpenAI Python SDK's `message.model_dump()` adds four (`annotations`,
+`audio`, `function_call`, `refusal`), so a test that echoed the dump failed until the echo was reduced
+to `role`, `content` and `tool_calls`.
+
+**Reading.** Size the conversation cache as agents × context × bytes per token before judging
+multi-turn latency, and test at the context length the agents will reach, not a convenient shorter one.
+A concurrency check that allows 12 tokens per answer cannot pass on a model that always reasons first;
+the "0 of 18" it printed on two engines was the token cap, not cross-talk.
+
 ### Behavioural A/B of the skill changes made after this run
 
 Method per [CONTRIBUTING.md](CONTRIBUTING.md): two skill copies (before and after), fresh subagent per
