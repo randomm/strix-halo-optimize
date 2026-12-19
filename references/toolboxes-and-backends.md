@@ -151,8 +151,11 @@ then measure on this machine with the procedure above. Facts dated per entry.
     request); a local build with a 2,048-token pass got that back, with
     identical output. Quality on the repacked weights: an execution-based
     coding suite passed 15/15 easy and 30/36 hard runs, every miss in two
-    tasks that exhaust a 65k-token budget on other engines too. **No
-    original-precision reference on the same suite yet.**
+    tasks that exhaust a 65k-token budget on the original weights too.
+    Against the original weights on vLLM: same hard-suite result,
+    LiveCodeBench 74.0 vs 77.9 (paired +3.8 ±6.5, not significant). At
+    temperature 0 it picks a different token than its exact mode on 3.4% of
+    steps; two engines at original precision differ on 2.4%.
   - **Before running it:** audit the commit and build that commit yourself;
     release binaries and the published image cannot be tied to the source. Do
     not run `install.sh`, `crucible setup` or `crucible update` (boot

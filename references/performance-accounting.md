@@ -138,6 +138,12 @@ Checks:
 - **Reasoning models:** a token cap that cuts answers is a budget artifact, not
   a capability score. Match reasoning effort across models, raise the cap until
   answers finish, and report cut runs.
+- **Judging a repack or quant against the original:** run the same suite on
+  the original weights from the same client, pair the results, and state the
+  interval (131 problems at temperature 1.0 resolve about ±6.5 points). Add a
+  token-level probe: greedy continuations of fixed prompts, share of steps
+  that diverge, with a second engine at original precision as the scale
+  `[measured]`.
 - **Cold prefill is the first turn only.** With prefix reuse, a follow-up turn
   on a 64k conversation started in 0.3 s instead of 59 s `[measured]`. Measure
   turn 2 with the cache on before calling prefill the bottleneck, and keep

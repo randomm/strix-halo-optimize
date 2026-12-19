@@ -216,9 +216,48 @@ another engine and file at 8k and 16k caps, so the cuts are a property of the mo
 this effort, not evidence about the repacking. Hard runs used a median of 24,700 generated tokens: a
 cap of 8,192 had cut 26 of 36 runs on this model, which measured the cap, not the model.
 
-**Reading.** No sign of damage, and no proof of none: a suite near its ceiling cannot show a small
-loss, and there is no run of the original-precision weights on the same suite yet. That reference
-and a paired LiveCodeBench run were queued when this was written.
+**Reference: the original weights.** The same suite and a LiveCodeBench window (131 problems, cap
+32,768 tokens, vendor sampler at temperature 1.0), run from the same client against a datacenter GPU
+serving the original-precision checkpoint with vLLM:
+
+| | Crucible default (repacked) | Original weights, vLLM |
+|---|---|---|
+| Easy suite | 1.000 | 1.000 |
+| Hard suite, 36 runs | 0.858 | 0.855 and 0.833 (two runs) |
+| Hard suite, the ten tasks that fit the budget | 30 of 30 | 29 of 30 and 30 of 30 |
+| LiveCodeBench pass@1 | 74.0 | 77.9 |
+
+Paired on the 131 problems: original minus repacked = +3.8 points, 95% CI ±6.5, 12 problems only the
+original solved and 7 only the repacked build, exact McNemar p = 0.36. Both setups run out of budget on
+the same two hard tasks.
+
+**Token level.** End tasks at this size cannot see a small change, so the repacking was also measured
+directly: 77 fixed chat prompts, temperature 0, 256 tokens, and the share of steps on which one setup
+picks a different token than another along the first one's path. Every setup repeated itself exactly.
+
+| Pair | Different token on |
+|---|---|
+| Same file, 8-bit vs original precision on the always-on tensors, one engine (llama.cpp) | 1.1% of steps |
+| Two engines, both at original precision (Crucible exact mode vs llama.cpp) | 2.4% |
+| Crucible repacked vs llama.cpp at original precision | 2.7% |
+| Crucible repacked vs its own exact mode (the repacking alone) | 3.4% |
+
+Each rate rests on about 75 events (±12% of its value). Crucible's exact mode is a reference path, not
+a serving mode: 91 tokens/s prefill and 26 tokens/s decode here.
+
+**Reading.** The repacking is not free: about one step in 30 goes to a different token, three times
+what an 8-bit quant of the same tensors costs. That is also what switching between two engines at
+original precision costs, and no end-task measurement here separates the repacked build from the
+original. It cannot exclude a loss of a few LiveCodeBench points.
+
+**Method notes that generalise.**
+- A server that returns `content: null` when the budget is spent in reasoning turned cut runs into
+  "errors" in the harness. Check how each engine reports a cut answer before comparing error counts.
+- A greedy-divergence rate needs no engine support beyond chat completions, where next-token
+  probabilities do (and this engine refuses them for this model). Always include a second engine at
+  original precision: without that row, 3.4% has no scale.
+- One LiveCodeBench window per side resolves about ±6.5 points. Budget for that before promising a
+  quality verdict from a single run.
 
 ### Follow-up turns with prefix reuse (Crucible, four slots)
 
