@@ -5,6 +5,13 @@ Benchmarks are the skill's ground truth. A sloppy benchmark is worse than none
 scripts encode most of this; read this file to know *why*, and for the manual
 techniques the scripts don't cover.
 
+> **Realistic payloads come first.** Figures you report as a model's speed come
+> from live serving (type 3) on prompts and generations like the user's real
+> ones, with repetitions and concurrency. Filler or random-word prompts are a
+> secondary screen only. Types 1-2 (llama-bench / llama-batched-bench) are
+> synthetic relative screens and are never quoted as a model's speed. A
+> benchmark standard already documented on the machine takes precedence.
+
 ## The three benchmark types
 
 1. **Depth sweep, single stream** (`bench-sweep.sh`, wraps `llama-bench`):

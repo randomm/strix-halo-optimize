@@ -130,6 +130,46 @@ then measure on this machine with the procedure above. Facts dated per entry.
     only, so Magnitude needs live-serving measurement (`benchmarking.md`,
     method 3).
 
+- **Crucible** (github.com/jaedync/crucible-strix-halo, Apache 2.0), checked
+  2026-12-18 at commit `2a55c7f` (v0.46.6). A gfx1151-specific engine (ROCm/HIP,
+  hand-fused kernels per model family, Rust server with an OpenAI-compatible
+  API). Unlike most entries here it targets this exact chip.
+  - `[reported]` Loads the vendor's original weights (not a GGUF) and **repacks
+    most always-on tensors to 4–6 bits on the GPU at load**; routed experts
+    keep their shipped format. An exact mode (`CRUCIBLE_EXACT=1`) keeps the
+    original precision and is much slower. Its default speed figures are
+    therefore at a different precision from a full-precision file in llama.cpp.
+  - `[reported]` Speculation (MTP) is on by default and is switched off
+    automatically at high concurrency.
+  - `[measured]` 2026-12-18, one 95B MoE, see `FINDINGS.md`: prefill 1.7–3.3×
+    upstream llama.cpp; plain decode 55 t/s against 19 (vendor GGUF) and 31
+    (leanest mainline-loadable GGUF). Most of the decode gap is bytes per token
+    (`performance-accounting.md`); the prefill gap is kernels. MTP added 29%
+    decode and cost 9–23% prefill on one slot. Four slots of 262k each fit in
+    128 GB, and four parallel 213k-token prompts all passed recall. With
+    several slots it prefills in 512-token passes (about 35% slower per
+    request); a local build with a 2,048-token pass got that back, with
+    identical output. Quality on the repacked weights: an execution-based
+    coding suite passed 15/15 easy and 30/36 hard runs, every miss in two
+    tasks that exhaust a 65k-token budget on other engines too. **No
+    original-precision reference on the same suite yet.**
+  - **Before running it:** audit the commit and build that commit yourself;
+    release binaries and the published image cannot be tied to the source. Do
+    not run `install.sh`, `crucible setup` or `crucible update` (boot
+    parameters, services, self-update); run `crucible serve` in a container
+    with no network (`performance-accounting.md`, section 7).
+  - **Harness traps:** the model name in requests is strict; `cache_prompt` is
+    ignored (use `cache_control: "bypass"` and `--conversation-cache-mib 0` to
+    measure prefill); default is one slot, so start it with `--streams N` and a
+    per-slot `--ctx`; default `max_tokens` is 128 and default temperature is 0;
+    `prompt_ms` includes queueing; with several slots prefill is served one
+    request at a time.
+  - **Fair test:** label precision and speculation on both sides, send the
+    same reasoning effort and sampler, and run the same quality suite on both
+    before adopting either figure.
+  - **Re-check when:** a quality comparison against exact mode is published,
+    or llama.cpp gains fused kernels for the same model family.
+
 ## Building custom (when a PR matters before it merges)
 
 The kyuz0 repo's `toolboxes/` directory has the Dockerfiles; `docs/building.md`

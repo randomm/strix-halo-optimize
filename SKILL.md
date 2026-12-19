@@ -6,7 +6,7 @@ metadata:
   hardware: "AMD Strix Halo (gfx1151, Ryzen AI Max), 128 GB unified memory"
   host_os: "Fedora, backends in Toolbx containers (kyuz0/amd-strix-halo-toolboxes)"
   primary_workload: ">=4 parallel coding agents, long context, software development"
-  facts_snapshot: "2026-08-28"
+  facts_snapshot: "2026-12-18"
 ---
 
 # Strix Halo Full-Stack Optimization
@@ -78,9 +78,16 @@ non-interactively via `toolbox run --container <name> <cmd>`.
    toolboxes, and flags known-bad versions. Fix any red flags first — a broken
    firmware or missing kernel param dwarfs all other tuning.
 2. **Baseline.** Before touching anything, benchmark the current config on the
-   user's actual model(s) with `scripts/bench-sweep.sh` (single-stream depth
-   curve) and `scripts/bench-parallel.sh` (parallel slots). No baseline, no
-   optimization — read `references/benchmarking.md` first.
+   user's actual model(s) with **realistic payloads first**: prompts and
+   generations taken from their real workload (for coding agents, real source
+   files as long prompts and real coding tasks to generate), prompt cache off
+   for prefill, at least three repetitions, at the concurrency they actually
+   use, through the same server or router they use. If the machine already has a
+   documented benchmark standard, follow that. **llama-bench numbers are
+   synthetic and are never reported as real speeds**; `bench-sweep.sh` /
+   `bench-parallel.sh` are a relative backend/ubatch screen, and `engine-ab.py`
+   (synthetic filler prompts) a secondary one. Label them as such. No baseline,
+   no optimization — read `references/benchmarking.md` first.
 3. **Pick the layer** with the best expected return (see layer map) and read
    its reference file.
 4. **Research** that layer's current state via `references/research-sources.md`
@@ -90,7 +97,11 @@ non-interactively via `toolbox run --container <name> <cmd>`.
 7. **Decide**: keep (journal the win) or revert (journal the failure — negative
    results prevent repeat experiments).
 8. Repeat, or stop when gains flatten. Tell the user when you believe the
-   remaining headroom is small; don't manufacture busywork.
+   remaining headroom is small; don't manufacture busywork. If they flatten far
+   below what another file or engine reaches on the same model, the gap is not
+   in a flag: do the accounting in `references/performance-accounting.md`
+   (weight bytes read per token, prefill efficiency, speculation per round)
+   before another sweep.
 
 ## Layer map
 
@@ -100,13 +111,16 @@ non-interactively via `toolbox run --container <name> <cmd>`.
 | Toolboxes, backends (Vulkan RADV / AMDVLK / ROCm), driver stack | Backend choice: 10–30% on pp or tg, workload-dependent crossover | `references/toolboxes-and-backends.md` |
 | llama-server flags: parallel slots, batches, KV cache, spec decoding | Largest lever for the parallel-agent profile; 2× effects possible | `references/llama-server-tuning.md` |
 | Benchmarking methodology | Prevents false wins; mandatory before/after | `references/benchmarking.md` |
+| Performance accounting: bytes per token, prefill efficiency, speculation per round | Locates 2–3× gaps that no flag recovers; minutes, mostly no GPU | `references/performance-accounting.md` |
 | Model & quant selection, memory fit, Unsloth fine-tuning on AMD | Model choice dominates everything above; quant sets the bandwidth bill | `references/model-optimization.md` |
 | Live research sources and how to use them | Keeps all of the above current | `references/research-sources.md` |
 
 Where to start when the user just says "make it faster": probe → baseline →
 verify the non-negotiables (`-fa 1`, `--no-mmap`, `-ngl 999`, kernel params
 present, good firmware) → backend comparison on their model at their depths →
-llama-server parallel/batch/KV tuning → model/quant reconsideration.
+llama-server parallel/batch/KV tuning → model/quant reconsideration. For a new
+model or a new file, run `scripts/gguf-bytes-per-token.py` on it first: a quant
+label does not tell you what one token costs.
 
 ## Safety: the blast-radius ladder
 
@@ -123,7 +137,7 @@ llama-server before benchmarking. Never leave the machine in an unbootable or
 unclear state at the end of a session — the journal must always describe the
 current config.
 
-## Current facts snapshot (2026-08-28 — verify before relying on)
+## Current facts snapshot (2026-12-18 — verify before relying on)
 
 Each fact is tagged with **how it is known**. Confidence is not uniform, and the
 weakest tag is the one most likely to waste your time:
@@ -155,6 +169,13 @@ Facts:
   rather than adopting the number.
 - `[reported]` MTP speculative decoding is merged into upstream llama.cpp; the
   old `-mtp` toolbox images are deprecated.
+- `[measured]` Decode is bandwidth-bound and predictable from the file:
+  tokens/s ≈ usable GB/s ÷ weight bytes read per token. Two llama.cpp ROCm
+  builds reached 140–185 GB/s on a 95B MoE (2026-12-18). The quant label does
+  not give the bytes: check with `scripts/gguf-bytes-per-token.py`.
+- `[measured]` MTP at 48% acceptance gave +7% decode on one stream and −26%
+  aggregate on two (upstream llama.cpp, one MoE with recurrent-state layers,
+  2026-12-18). Judge speculation per round and at your slot count.
 - `[reported]` Unsloth officially supports AMD including gfx1151 (Studio +
   notebooks; TheRock gfx1151 nightlies for PyTorch). Working but sharp edges.
 
@@ -175,6 +196,9 @@ All scripts are safe by default: `probe-system.sh` is read-only;
 - `scripts/engine-ab.py` — engine-neutral live-serving (type 3) A/B over any
   OpenAI-compatible endpoint, measured client-side; use when comparing
   non-llama.cpp engines or serving configs llama-bench cannot model.
+- `scripts/gguf-bytes-per-token.py` — reads GGUF headers only (no GPU) and
+  prints the weight bytes one decoded token reads, split into routed experts,
+  always-on layers and output head, with a decode ceiling for a given GB/s.
 - `scripts/lib-provenance.sh` — shared by both bench scripts (not run directly).
 
 Both bench scripts:
