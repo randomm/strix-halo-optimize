@@ -138,6 +138,10 @@ Checks:
 - **Reasoning models:** a token cap that cuts answers is a budget artifact, not
   a capability score. Match reasoning effort across models, raise the cap until
   answers finish, and report cut runs.
+- **Cold prefill is the first turn only.** With prefix reuse, a follow-up turn
+  on a 64k conversation started in 0.3 s instead of 59 s `[measured]`. Measure
+  turn 2 with the cache on before calling prefill the bottleneck, and keep
+  slots ≥ agents so each conversation finds its state.
 
 ## 6. When flags flatten: the ladder
 

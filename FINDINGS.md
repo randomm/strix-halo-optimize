@@ -80,7 +80,7 @@ at depth comes from short answers (25–390 tokens), here and below.
 Built from the audited commit, run in a container with no network (see
 `references/performance-accounting.md`, section 7). It loads the vendor's original weights and repacks
 most always-on tensors to 4–6 bits at load; MTP is on by default. **This is not the same precision as the
-table above, and its output quality had not been tested when this was written.**
+table above.** A first quality result is further down; it has no original-precision reference yet.
 
 | Configuration | Prefill 2k / 8k / 24k (t/s) | Decode, 1 stream | 2 streams (agg.) | 4 streams (agg.) |
 |---|---|---|---|---|
@@ -115,7 +115,7 @@ Four parallel 213k prompts (4 slots): all four recalled 3/3; 852k tokens prefill
   GPU power level `auto`. Their fast paths need row counts divisible by 512 (source reading), which real
   prompts are not.
 - Not adopted on these figures. The speed is real; whether the repacked weights answer as well as the
-  original ones is the open question, and it decides the comparison.
+  original ones is the open question, and it decides the comparison (first result below).
 
 ### Follow-ups the same evening: draft depth, a leaner file, the multi-slot prefill pass
 
@@ -198,6 +198,48 @@ instead of four cost nothing at one or four requests and 7 GiB of memory.
 limit of the kernels, and one constant trades it back: about +50% prefill throughput for a slower
 trickle to whoever is generating during someone else's prefill. Which side is right depends on whether
 the clients are people watching a stream or agents waiting for a whole answer.
+
+### Quality on the repacked weights: first result, no reference yet
+
+An execution-based coding suite (pytest on the model's code, no judge): 5 easy and 12 hard tasks × 3
+seeds, temperature 0.6, reasoning effort high, cap 65,536 tokens per answer, Crucible default
+precision, four slots, MTP on.
+
+| Suite | Score (mean fraction of tests passed) | Runs passed in full | Cut at the cap | Errors |
+|---|---|---|---|---|
+| Easy | 1.000 | 15 of 15 | 0 | 0 |
+| Hard | 0.858 | 30 of 36 | 5 | 0 |
+
+All six hard non-passes are in two tasks (one at 17 of 19 tests after 65,256 tokens and two cut; three
+cut). The other ten tasks passed 30 of 30. The same two tasks ran out of budget on every seed on
+another engine and file at 8k and 16k caps, so the cuts are a property of the model on those tasks at
+this effort, not evidence about the repacking. Hard runs used a median of 24,700 generated tokens: a
+cap of 8,192 had cut 26 of 36 runs on this model, which measured the cap, not the model.
+
+**Reading.** No sign of damage, and no proof of none: a suite near its ceiling cannot show a small
+loss, and there is no run of the original-precision weights on the same suite yet. That reference
+and a paired LiveCodeBench run were queued when this was written.
+
+### Follow-up turns with prefix reuse (Crucible, four slots)
+
+Cold figures above are first-turn figures. With the engine's prefix reuse on (its default), three-turn
+conversations at temperature 0:
+
+| Conversation | Seconds to first token, turn 1 | Turn 2 | Turn 3 |
+|---|---|---|---|
+| One, 63,712 tokens, stock build, reuse off | 58.2 | 59.1 | 59.9 |
+| Same, reuse on | 61.0 | 0.32 | 0.28 |
+| Same, 2,048-pass build, reuse on | 44.1 | 0.32 | 0.28 |
+| Four parallel, ~24k each, stock build, reuse on | 18–84 | 0.3–26 | 0.2–10.6 |
+| Four parallel, 2,048-pass build, reuse on | 12–53 | 0.26–0.29 | 0.22–0.56 |
+
+Text with reuse equalled text without reuse on every turn, and the 2,048-pass build's text equalled the
+stock build's on all 30 turn outputs. The waits of up to 26 s on the stock build's later turns are
+queueing behind other conversations' first-turn prefill, which the larger pass shortens.
+
+**Reading.** For agents, cold prefill speed is the cost of the first turn and of new material only.
+Measure a follow-up turn before deciding that prefill is the bottleneck, and check that each
+conversation comes back to a slot that still holds its state (slots ≥ agents).
 
 ### Behavioural A/B of the skill changes made after this run
 

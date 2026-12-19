@@ -148,8 +148,11 @@ then measure on this machine with the procedure above. Facts dated per entry.
     decode and cost 9–23% prefill on one slot. Four slots of 262k each fit in
     128 GB, and four parallel 213k-token prompts all passed recall. With
     several slots it prefills in 512-token passes (about 35% slower per
-    request); a local build with a 2,048-token pass got that back. **Output
-    quality of the repacked weights not yet tested here.**
+    request); a local build with a 2,048-token pass got that back, with
+    identical output. Quality on the repacked weights: an execution-based
+    coding suite passed 15/15 easy and 30/36 hard runs, every miss in two
+    tasks that exhaust a 65k-token budget on other engines too. **No
+    original-precision reference on the same suite yet.**
   - **Before running it:** audit the commit and build that commit yourself;
     release binaries and the published image cannot be tied to the source. Do
     not run `install.sh`, `crucible setup` or `crucible update` (boot
