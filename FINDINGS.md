@@ -290,6 +290,7 @@ of about 100k tokens, three turns each, prefix reuse on:
 | 2,048 MiB (the engine's default when the cache is on) | 7 of 16 | 1,552 s | 41 → 39 GiB |
 | 24,576 MiB | 16 of 16 | 756 s | 41 → 26 GiB |
 | 22,528 MiB, four conversations of 203k tokens | 8 of 8 | 1,028 s (1,000 s is the four cold reads) | 41 → 26 GiB |
+| 22,528 MiB, eight conversations of 203k tokens | 16 of 16 | 2,010 s (almost all cold reads) | 42 → 21 GiB |
 
 A saved state costs up to 26.5 KB per token (engine docs; about 18 KB measured here), so one 100k-token
 conversation is 2-3 GB and does not fit the default cache at all. A returning turn without its entry is placed on some slot and
@@ -316,6 +317,10 @@ took about 170 minutes on the repacking engine at eight slots and 487 minutes on
 
 Eight slots is this engine's documented maximum for the model, and it has only two precision modes
 (default repack, exact), so slot count and precision were exhausted, not sampled.
+
+Eight 203k prompts sent at the same moment were not all accepted: the engine admits about 1M waiting
+prompt tokens and answers HTTP 503 above that (five accepted, three refused, twice). With a client that
+retries, all eight ran. Measured state size at 203k was about 13 KB per token, half the documented bound.
 
 **Reading.** Size the conversation cache as agents × context × bytes per token before judging
 multi-turn latency, and test at the context length the agents will reach, not a convenient shorter one.
