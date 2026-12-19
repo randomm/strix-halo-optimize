@@ -213,7 +213,7 @@ precision, four slots, MTP on.
 All six hard non-passes are in two tasks (one at 17 of 19 tests after 65,256 tokens and two cut; three
 cut). The other ten tasks passed 30 of 30. The same two tasks ran out of budget on every seed on
 another engine and file at 8k and 16k caps, so the cuts are a property of the model on those tasks at
-this effort, not evidence about the repacking. Hard runs used a median of 24,700 generated tokens: a
+this effort, not evidence about the repacking. Hard runs used a median of 23,650 generated tokens: a
 cap of 8,192 had cut 26 of 36 runs on this model, which measured the cap, not the model.
 
 **Reference: the original weights.** The same suite and a LiveCodeBench window (131 problems, cap
