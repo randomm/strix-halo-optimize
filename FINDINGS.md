@@ -311,6 +311,9 @@ launch passed once and was refused three hours later because 48 MB less memory w
 the setting kept. A second LiveCodeBench sample on this configuration scored 74.8% (first sample 74.0%,
 original weights 77.9%; paired differences +3.1 ± 5.6 and +3.8 ± 6.5, neither significant).
 
+Eight slots is this engine's documented maximum for the model, and it has only two precision modes
+(default repack, exact), so slot count and precision were exhausted, not sampled.
+
 **Reading.** Size the conversation cache as agents × context × bytes per token before judging
 multi-turn latency, and test at the context length the agents will reach, not a convenient shorter one.
 A concurrency check that allows 12 tokens per answer cannot pass on a model that always reasons first;
