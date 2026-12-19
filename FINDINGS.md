@@ -309,7 +309,10 @@ to `role`, `content` and `tool_calls`.
 The largest cache is set by the engine's own start check, not by taste: with eight slots the 24,576 MiB
 launch passed once and was refused three hours later because 48 MB less memory was free. 22,528 MiB is
 the setting kept. A second LiveCodeBench sample on this configuration scored 74.8% (first sample 74.0%,
-original weights 77.9%; paired differences +3.1 ± 5.6 and +3.8 ± 6.5, neither significant).
+original weights 77.9%; paired differences +3.1 ± 5.6 and +3.8 ± 6.5, neither significant). A third
+sample scored 76.3%, and llama.cpp with a near-original-precision file also 76.3%: five runs on three
+engines span 74.0-77.9% with no significant pair, so one run per setup cannot rank them. The suite
+took about 170 minutes on the repacking engine at eight slots and 487 minutes on llama.cpp at two.
 
 Eight slots is this engine's documented maximum for the model, and it has only two precision modes
 (default repack, exact), so slot count and precision were exhausted, not sampled.
