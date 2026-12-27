@@ -156,6 +156,16 @@ then measure on this machine with the procedure above. Facts dated per entry.
     LiveCodeBench 74.0 vs 77.9 (paired +3.8 ±6.5, not significant). At
     temperature 0 it picks a different token than its exact mode on 3.4% of
     steps; two engines at original precision differ on 2.4%.
+  - **Repetition loops in long agent sessions** `[measured]` 2026-12-27, one 35B
+    MoE with a refusal-removal sidecar, temperature 1.0: v0.54.0 got stuck
+    repeating itself in the thinking text in 5 of 28 replays of real agent
+    requests (32k-190k prompts); v0.57.0, which adds `--thinking-loop-guard`
+    (on by default), in 0 of 28 (p = 0.05). The guard's forced close never
+    fired, so the cause of the improvement is not proven. Without the sidecar:
+    0 of 12 on both. Sign of a loop in the engine log: accepted tokens per
+    speculation round jump from about 3 to 10 or more. To test an engine for
+    this, replay saved session states with several seeds; short prompts and
+    coding suites did not show it.
   - **Before running it:** audit the commit and build that commit yourself;
     release binaries and the published image cannot be tied to the source. Do
     not run `install.sh`, `crucible setup` or `crucible update` (boot
