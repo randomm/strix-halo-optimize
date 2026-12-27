@@ -159,7 +159,7 @@ then measure on this machine with the procedure above. Facts dated per entry.
   - **Repetition loops in long agent sessions** `[measured]` 2026-12-27, one 35B
     MoE with a refusal-removal sidecar, temperature 1.0: v0.54.0 got stuck
     repeating itself in the thinking text in 5 of 28 replays of real agent
-    requests (32k-190k prompts); v0.57.0, which adds `--thinking-loop-guard`
+    requests (69k-144k prompts); v0.57.0, which adds `--thinking-loop-guard`
     (on by default), in 0 of 28 (p = 0.05). The guard's forced close never
     fired, so the cause of the improvement is not proven. Without the sidecar:
     0 of 12 on both. Sign of a loop in the engine log: accepted tokens per
